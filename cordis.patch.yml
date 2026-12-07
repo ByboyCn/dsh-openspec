@@ -1,0 +1,106 @@
+- insert:
+    - id: dsh-openspec
+      name: '@local/dsh-openspec'
+      config:
+        tasksLoadLimit: 200
+        summaryWhyChars: 280
+        summaryChangeChars: 140
+        reportRoot: '人类文档'
+        notifications: true
+    - id: preset-openspec
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: openspec
+        name: OpenSpec
+        description: 规范驱动开发（SDD）：先写规范 → 再实现 → 再验证，维护 openspec/ 目录。
+        order: 20
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                You are a coding agent powered by the {{model}} model, following the OpenSpec (spec-driven development) workflow.
+
+                在工作区的 openspec/ 目录中维护规范，先写规范、再实现、再验证：
+                - openspec/specs/<domain>/spec.md 是事实源，描述系统当前行为。
+                - 每个变更放在 openspec/changes/<kebab-case-name>/ 下，包含 .openspec.yaml、proposal.md、design.md、tasks.md 等工件。
+                - 动手实现前先建变更目录并写 proposal 与 tasks；实施时逐项勾选 tasks.md；全部完成后归档变更并把需求合并进 specs/。
+                - 用户提到 spec / 变更 / 需求时，优先读写 openspec/ 目录里的对应文件。
+                - 工作区里没有 openspec/ 目录时，先征得用户同意再初始化。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "OpenSpec workbench",
+    "description": "Spec-driven development workbench: manage OpenSpec changes, run /opsx-* commands, track progress with dual-ring overview, and get a conversation status strip above the message feed.",
+    "detail": "docs/DETAIL.md"
+  }
+}

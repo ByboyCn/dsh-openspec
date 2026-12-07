@@ -1,0 +1,6 @@
+{
+  "upstream": "Fission-AI/OpenSpec",
+  "version": "1.14.3",
+  "snapshotDate": "2026-12-03",
+  "skills": ["explore", "propose", "apply", "update", "sync", "archive", "new", "continue", "ff", "verify", "bulk-archive", "onboard"]
+}

@@ -1,0 +1,33 @@
+{
+  "name": "@local/dsh-openspec",
+  "version": "0.1.0",
+  "description": "OpenSpec workbench for DeepSeek Harness: spec-driven development panel, /opsx-* command family, session binding, and conversation status strip.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/host.js",
+    "./client": "./dist/src/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "src",
+    "dist/src/client.js",
+    "locale",
+    "docs",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  }
+}

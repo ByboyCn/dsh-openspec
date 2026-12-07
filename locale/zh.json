@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "OpenSpec 工作台",
+    "description": "规范驱动开发工作台：管理 OpenSpec 变更、运行 /opsx-* 命令、双进度圈总览、以及对话轨迹上方的会话状态条。",
+    "detail": "docs/DETAIL.md"
+  }
+}
