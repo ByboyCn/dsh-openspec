@@ -1,6 +1,6 @@
 {
   "name": "@byboycn/dsh-openspec",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "description": "OpenSpec workbench for DeepSeek Harness: conversation tab with a stage pipeline, human gates, in-place planning-document review, and the /opsx-* command family.",
   "type": "module",
   "license": "MIT",
