@@ -55,9 +55,17 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          # Trusted publishing needs Node 22.14.0+ and npm 11.5.1+.
+          # Trusted publishing needs Node 22.14.0+; npm is upgraded below
+          # because the npm bundled with Node 22.14 is still 10.x.
           node-version: '22.14.0'
           registry-url: 'https://registry.npmjs.org'
+
+      - name: Upgrade npm
+        run: |
+          # Trusted publishing (`npm publish --provenance` over OIDC) landed in
+          # npm 11.5.1; the npm shipped with Node 22.14.0 is 10.9.x.
+          npm install --global npm@latest
+          npm --version
 
       - name: Verify npm version
         run: |
