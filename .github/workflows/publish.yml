@@ -59,7 +59,34 @@ jobs:
           # publishing needs (11.5.1+); pinning an older Node would force an
           # npm upgrade that itself needs a newer Node.
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
+          # `registry-url` is deliberately NOT set: setup-node writes a dummy
+          # `_authToken=${NODE_AUTH_TOKEN}` into .npmrc, npm then prefers that
+          # placeholder over the OIDC exchange, and the publish fails with
+          # E404/E403 instead of authenticating. The registry is left to npm's
+          # default, which is registry.npmjs.org.
+
+      - name: Assert OIDC is available and unused
+        run: |
+          # Trusted publishing only works when the run can mint an OIDC token
+          # and nothing shadows it with a static credential. Both are cheap to
+          # assert and both produce a much clearer failure than npm's own.
+          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "NODE_AUTH_TOKEN is set; it shadows the OIDC exchange" >&2
+            exit 1
+          fi
+          if [ -n "${NPM_TOKEN:-}" ]; then
+            echo "NPM_TOKEN is set; it shadows the OIDC exchange" >&2
+            exit 1
+          fi
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            echo "No OIDC request context; the job needs permissions: id-token: write" >&2
+            exit 1
+          fi
+          if grep -q '_authToken' "$HOME/.npmrc" 2>/dev/null; then
+            echo "~/.npmrc contains _authToken; remove it so OIDC is used" >&2
+            exit 1
+          fi
+          echo "OIDC context present and no static credential is configured"
 
       - name: Upgrade npm
         run: |
