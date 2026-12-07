@@ -109,7 +109,7 @@ jobs:
       - name: Build and test
         run: |
           node tools/build.mjs
-          node --test tests/
+          node --test "tests/**/*.test.mjs"
 
       - name: Check the tarball
         run: |

@@ -38,7 +38,7 @@ jobs:
         run: node tools/build.mjs
 
       - name: Test
-        run: node --test tests/
+        run: node --test "tests/**/*.test.mjs"
 
       - name: Check the bundle is committed-aware
         run: |
