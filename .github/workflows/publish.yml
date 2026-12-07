@@ -1,0 +1,155 @@
+# Publish the plugin to npm when a version tag is pushed.
+#
+# Authentication is npm Trusted Publishing (OIDC): no token lives in this
+# repository, and npm accepts the publish only from this exact workflow file in
+# this exact repository. Each run gets a short-lived credential, and the
+# tarball carries a signed provenance attestation linking it to the commit.
+#
+# Prerequisite, done once on npmjs.com:
+#   package → Settings → Trusted Publisher → GitHub Actions
+#     Organization or user: ByboyCn
+#     Repository:           dsh-openspec
+#     Workflow filename:    publish.yml
+#     Environment:          (leave empty)
+#
+# Releasing:
+#   npm version patch        # or minor / major
+#   git push --follow-tags   # pushes the commit and the vX.Y.Z tag
+#
+# The tag and package.json version must agree; the workflow refuses to publish
+# a mismatched pair so a stray tag can never ship the wrong code.
+
+name: publish
+
+on:
+  push:
+    tags:
+      - 'v*'
+  # Manual re-run for a tag that failed after the registry accepted it, or to
+  # publish a fixed release without moving the tag.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to publish (e.g. v0.1.1); defaults to the checked-out ref'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    permissions:
+      # `id-token: write` is what lets npm verify this workflow through OIDC.
+      id-token: write
+      # `contents: write` is used to attach the tarball to the GitHub release.
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          # Trusted publishing needs Node 22.14.0+ and npm 11.5.1+.
+          node-version: '22.14.0'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Verify npm version
+        run: |
+          npm_version="$(npm --version)"
+          echo "npm ${npm_version}"
+          # node -e does not expose positional arguments through argv, so the
+          # version travels in the environment instead of argv.
+          NPM_VERSION="${npm_version}" node -e '
+            const version = process.env.NPM_VERSION ?? ""
+            const [major, minor, patch] = version.split(".").map(Number)
+            const ok = major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1)))
+            if (!ok) {
+              console.error("npm " + version + " is too old; trusted publishing needs 11.5.1+")
+              process.exit(1)
+            }
+            console.log("npm " + version + " is new enough for trusted publishing")
+          '
+
+      - name: Check tag matches package.json
+        run: |
+          node -e '
+            const fs = require("node:fs")
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"))
+            const ref = process.env.GITHUB_REF_NAME ?? ""
+            const wanted = (process.env.INPUT_TAG ?? "") || ref
+            if (!wanted.startsWith("v")) {
+              console.error("Expected a v* tag, got " + JSON.stringify(wanted))
+              process.exit(1)
+            }
+            const tagged = wanted.slice(1)
+            if (tagged !== pkg.version) {
+              console.error(
+                "Tag " + wanted + " does not match package.json version " + pkg.version +
+                "\nRun `npm version " + tagged + "` and push again, so the tag and the manifest agree."
+              )
+              process.exit(1)
+            }
+            console.log("Releasing " + pkg.name + "@" + pkg.version)
+          '
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+
+      - name: Install
+        run: |
+          # The build has no dependencies, so an install-free checkout is enough.
+          # `npm ci` is skipped deliberately: there is no lockfile to honour.
+          node --version && npm --version
+
+      - name: Build and test
+        run: |
+          node tools/build.mjs
+          node --test tests/
+
+      - name: Check the tarball
+        run: |
+          # Fail before publishing if the bundle is missing or reference material
+          # leaked into the package.
+          npm pack --dry-run --json > pack.json
+          node -e '
+            const fs = require("node:fs")
+            const [info] = JSON.parse(fs.readFileSync("pack.json", "utf8"))
+            const files = info.files.map((entry) => entry.path)
+            const problems = []
+            if (!files.includes("dist/src/client.js")) problems.push("dist/src/client.js missing")
+            if (!files.includes("dist/src/host.js")) problems.push("dist/src/host.js missing")
+            const leaked = files.filter((path) => path.endsWith(".ref") || path.startsWith("openspec/") || path.startsWith("tests/"))
+            if (leaked.length > 0) problems.push("unexpected files: " + leaked.slice(0, 5).join(", "))
+            if (problems.length > 0) {
+              problems.forEach((problem) => console.error(problem))
+              process.exit(1)
+            }
+            console.log(files.length + " files, " + info.size + " bytes packed")
+          '
+          rm -f pack.json
+
+      - name: Publish
+        run: |
+          # `--provenance` attaches the signed attestation; `--access public`
+          # is required because @byboycn is a scoped package.
+          npm publish --access public --provenance
+
+      - name: Package tarball
+        run: |
+          npm pack
+          echo "TARBALL=$(ls ./*.tgz | head -n 1)" >> "$GITHUB_ENV"
+
+      - name: Attach tarball to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          files: ${{ env.TARBALL }}
+          fail_on_unmatched_files: false
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

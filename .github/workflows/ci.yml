@@ -1,0 +1,61 @@
+# Run the suite on every push and pull request.
+#
+# This is the safety net the release workflow relies on: `publish.yml` runs the
+# same two commands before it publishes, so a red build here means a tag push
+# would have been refused rather than shipped.
+
+name: ci
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 20 is the declared floor in `engines`; 22.14.0 is what trusted
+        # publishing needs, so the release path is covered too.
+        node: ['20', '22.14.0']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Build
+        run: node tools/build.mjs
+
+      - name: Test
+        run: node --test tests/
+
+      - name: Check the bundle is committed-aware
+        run: |
+          # The browser bundle is a build artifact, so it is not committed; this
+          # only asserts that the build actually produced the two entry points
+          # the manifest advertises. A silent no-op build would otherwise ship
+          # an empty package.
+          node -e '
+            const fs = require("node:fs")
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"))
+            const paths = [pkg.exports["."], pkg.exports["./client"]]
+            const missing = paths.filter((path) => !fs.existsSync(path))
+            if (missing.length > 0) {
+              console.error("missing build output: " + missing.join(", "))
+              process.exit(1)
+            }
+            for (const path of paths) {
+              console.log(path + " " + fs.statSync(path).size + " bytes")
+            }
+          '
