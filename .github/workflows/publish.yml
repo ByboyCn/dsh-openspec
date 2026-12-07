@@ -55,17 +55,28 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          # Trusted publishing needs Node 22.14.0+; npm is upgraded below
-          # because the npm bundled with Node 22.14 is still 10.x.
-          node-version: '22.14.0'
+          # Node 24 ships npm 11 out of the box, which is what trusted
+          # publishing needs (11.5.1+); pinning an older Node would force an
+          # npm upgrade that itself needs a newer Node.
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org'
 
       - name: Upgrade npm
         run: |
-          # Trusted publishing (`npm publish --provenance` over OIDC) landed in
-          # npm 11.5.1; the npm shipped with Node 22.14.0 is 10.9.x.
-          npm install --global npm@latest
-          npm --version
+          # Node 24 ships npm 11, but the exact minor matters: trusted
+          # publishing landed in 11.5.1. Pin the 11.x line only when the
+          # bundled one is older, so a future Node does not get downgraded.
+          current="$(npm --version)"
+          echo "npm ${current}"
+          if ! NPM_VERSION="${current}" node -e '
+            const version = process.env.NPM_VERSION ?? "0.0.0"
+            const [maj, min, pat] = version.split(".").map(Number)
+            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)))
+            process.exit(ok ? 0 : 1)
+          '; then
+            npm install --global npm@11
+            npm --version
+          fi
 
       - name: Verify npm version
         run: |
