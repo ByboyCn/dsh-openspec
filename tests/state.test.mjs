@@ -159,6 +159,9 @@ test('computeChangeState: isPlanningComplete 当 proposal/design/tasks 都存在
     const changeDir = path.join(cwd, 'openspec', 'changes', 'ch1')
     await fs.writeFile(path.join(changeDir, 'design.md'), '# Design\n', 'utf8')
     await fs.writeFile(path.join(changeDir, 'tasks.md'), '- [ ] t1\n', 'utf8')
+    // spec-driven also requires a delta spec under specs/<capability>/.
+    await fs.mkdir(path.join(changeDir, 'specs', 'capability-one'), { recursive: true })
+    await fs.writeFile(path.join(changeDir, 'specs', 'capability-one', 'spec.md'), '# Spec Delta\n', 'utf8')
 
     const config = { schema: 'spec-driven', context: null, rules: {}, operations: {}, warnings: [] }
     const state = await computeChangeState(cwd, 'ch1', { projectConfig: config })

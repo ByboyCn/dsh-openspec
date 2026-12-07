@@ -18,28 +18,33 @@
 /** Canonical display order for the well-known artifact ids (custom ids follow). */
 const HELPER_ARTIFACT_ORDER = { proposal: 0, specs: 1, design: 2, tasks: 3 }
 
-/** Delta operations in native display order. */
-const HELPER_DELTA_OPERATIONS = ['ADDED', 'MODIFIED', 'REMOVED', 'RENAMED']
-
-/** Locale keys for each delta operation (`{count}` is replaced). */
-const HELPER_DELTA_KEYS = {
-  ADDED: 'deltaAdded',
-  MODIFIED: 'deltaModified',
-  REMOVED: 'deltaRemoved',
-  RENAMED: 'deltaRenamed',
-}
-
-/** Locale keys for each artifact status chip. */
-const HELPER_STATUS_KEYS = {
-  done: 'artifactDone',
-  skipped: 'artifactSkipped',
-  ready: 'artifactReady',
-  blocked: 'artifactBlocked',
-}
-
 /** Coerce to a non-negative integer, defaulting to 0. */
-function helperNumber(value) {
+export function helperNumber(value) {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+}
+
+/**
+ * Pipeline step index for one change summary.
+ *
+ * Older payloads carry an explicit `step`; newer ones only carry a `status`
+ * name. Both shapes resolve here so callers never branch on the shape.
+ *
+ * @param {{step?: unknown, status?: unknown}|null} value
+ * @returns {number} step index 0-8, or 0 when nothing is known.
+ */
+export function stepOf(value) {
+  if (value === null || typeof value !== 'object') return 0
+  if (typeof value.step === 'number' && Number.isFinite(value.step) && value.step >= 0) {
+    return Math.min(Math.floor(value.step), 8)
+  }
+  switch (value.status) {
+    case 'proposal': return 1
+    case 'design': return 2
+    case 'delta': return 3
+    case 'synced': return 7
+    case 'archived': return 8
+    default: return 0
+  }
 }
 
 /**
@@ -346,12 +351,12 @@ const HELPER_CHANGE_HEADINGS = [
 ]
 
 /** Collapse whitespace runs into single spaces and trim. */
-function helperCollapse(value) {
+export function helperCollapse(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim()
 }
 
 /** Cap text at a character budget without splitting surrogate pairs (`…` marks truncation). */
-function helperCap(value, maxChars) {
+export function helperCap(value, maxChars) {
   const text = helperCollapse(value)
   if (text.length <= maxChars) return text
   let output = ''

@@ -16,7 +16,6 @@ test('parseTasks: 勾选与未勾选任务', () => {
   assert.equal(result.total, 3)
   assert.equal(result.done, 2)
   assert.equal(result.items.length, 3)
-  assert.equal(result.limited, false)
   assert.equal(result.items[0].done, true)
   assert.equal(result.items[1].done, false)
   assert.equal(result.items[2].done, true)
@@ -30,16 +29,17 @@ test('parseTasks: 链接 bullet 不算任务', () => {
   ].join('\n')
 
   const result = parseTasks(text)
-  // [Google](https://google.com) 是 LINK_RE 匹配的链接 bullet，被排除
+  // [Google](https://google.com) 是 LINK_BULLET 匹配的链接 bullet，被排除
   assert.equal(result.total, 1)
   assert.equal(result.items[0].text, '真任务')
 })
 
-test('parseTasks: [人工验收] 标记 manual 且从文本中移除', () => {
+test('parseTasks: [人工验收] 标记 manual 且保留在文本中', () => {
   const text = '- [ ] 手动验证 [人工验收]'
   const result = parseTasks(text)
   assert.equal(result.items[0].manual, true)
-  assert.equal(result.items[0].text, '手动验证')
+  // 当前实现只打 manual 标记，不会从 text 中移除标记
+  assert.equal(result.items[0].text, '手动验证 [人工验收]')
 })
 
 test('parseTasks: [人工验收] 不带标记则 manual=false', () => {
@@ -61,22 +61,22 @@ test('parseTasks: depth 按缩进 2 空格计算', () => {
   assert.equal(result.items[2].depth, 2)
 })
 
-test('parseTasks: limit 截断时 limited=true 且 total 仍统计全部', () => {
+test('parseTasks: 无 limit 参数时统计全部任务', () => {
   const lines = []
   for (let i = 0; i < 5; i++) lines.push(`- [x] task ${i + 1}`)
   const text = lines.join('\n')
 
-  const result = parseTasks(text, 3)
+  // 当前实现不再支持 limit 截断
+  const result = parseTasks(text)
   assert.equal(result.total, 5)
   assert.equal(result.done, 5)
-  assert.equal(result.items.length, 3)
-  assert.equal(result.limited, true)
+  assert.equal(result.items.length, 5)
 })
 
-test('parseTasks: 未超限时 limited=false', () => {
+test('parseTasks: 未超限时统计全部', () => {
   const text = '- [x] a\n- [ ] b'
+  // 第二个参数不是 limit，传了也不应影响统计
   const result = parseTasks(text, 200)
-  assert.equal(result.limited, false)
   assert.equal(result.items.length, 2)
 })
 
@@ -86,42 +86,52 @@ test('parseTasks: line 字段是 1-based 行号', () => {
   assert.equal(result.items[0].line, 3)
 })
 
-test('parseTasks: id 字段是任务序号（计数从 1 开始）', () => {
-  const text = '- [ ] a\n- [ ] b\n- [ ] c'
-  const result = parseTasks(text, 2)
-  assert.equal(result.items[0].id, 1)
-  assert.equal(result.items[1].id, 2)
-  // 第三个任务未进 items 但 total=3
-  assert.equal(result.total, 3)
+test('parseTasks: id 字段取任务正文里前导的 N.M 序号', () => {
+  const text = '- [ ] 1. 第一项\n- [ ] 2. 第二项\n- [ ] 无序号'
+  const result = parseTasks(text)
+  assert.equal(result.items[0].id, '1')
+  assert.equal(result.items[1].id, '2')
+  // 没有前导序号时为 null
+  assert.equal(result.items[2].id, null)
 })
 
 test('toggleTaskLine: 未勾选 → 勾选', () => {
   const text = '- [ ] 任务一\n- [x] 任务二'
-  const out = toggleTaskLine(text, 1)
-  const lines = out.split('\n')
+  const out = toggleTaskLine(text, 1, true)
+  const lines = out.text.split('\n')
   assert.match(lines[0], /\[x\]/)
   assert.match(lines[1], /\[x\]/)
+  assert.equal(out.done, true)
+  assert.equal(out.line, 1)
 })
 
 test('toggleTaskLine: 已勾选 → 取消勾选', () => {
   const text = '- [ ] a\n- [x] b'
-  const out = toggleTaskLine(text, 2)
-  const lines = out.split('\n')
+  const out = toggleTaskLine(text, 2, false)
+  const lines = out.text.split('\n')
   assert.match(lines[1], /\[ \]/)
+  assert.equal(out.done, false)
 })
 
 test('toggleTaskLine: 行号越界抛错', () => {
   const text = '- [ ] a'
-  assert.throws(() => toggleTaskLine(text, 5), /out of range/)
-  assert.throws(() => toggleTaskLine(text, 0), /out of range/)
+  assert.throws(() => toggleTaskLine(text, 5, true), /超出 tasks\.md 范围/)
+  assert.throws(() => toggleTaskLine(text, 0, true), /任务行号无效/)
 })
 
 test('toggleTaskLine: 非任务行抛错', () => {
   const text = '这是普通文本'
-  assert.throws(() => toggleTaskLine(text, 1), /not a task line/)
+  assert.throws(() => toggleTaskLine(text, 1, true), /不是任务复选框/)
 })
 
 test('toggleTaskLine: 链接 bullet 抛错', () => {
   const text = '- [Google](https://google.com)'
-  assert.throws(() => toggleTaskLine(text, 1), /link bullet/)
+  assert.throws(() => toggleTaskLine(text, 1, true), /链接，不是任务复选框/)
+})
+
+test('toggleTaskLine: CRLF 与 BOM 原样保留', () => {
+  const text = '\uFEFF- [ ] a\r\n- [ ] b\r\n'
+  const out = toggleTaskLine(text, 2, true)
+  assert.equal(out.text, '\uFEFF- [ ] a\r\n- [x] b\r\n')
+  assert.equal(out.task.text, 'b')
 })

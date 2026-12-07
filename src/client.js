@@ -7808,7 +7808,7 @@ function createOpenSpecPlugin(require) {
 }
 
 window.__ModuleLoader__.load({
-  id: '@local/dsh-openspec',
+  id: '@byboycn/dsh-openspec',
   factory: (require) => {
     const plugin = createOpenSpecPlugin(require)
     return { inject: plugin.inject, apply: plugin.apply }

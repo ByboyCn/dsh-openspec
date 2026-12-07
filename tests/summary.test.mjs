@@ -1,17 +1,21 @@
 // tests/summary.test.mjs — src/native/summary.js
-// WHY_HEADINGS = /^#{1,6}\s+(Why|Motivation|Background|背景|动机)\b/i
-// WHAT_HEADINGS = /^#{1,6}\s+(What Changes|Changes|变更内容|变更)\b/i
+// 导出：summarizeProposal(text, options) → { headline, description, highlights, source }
+// - description 取自 `## Why`（或任一 Why 别名标题）下的首个正文段落
+// - highlights 取自 `## What Changes`（或别名）下的列表项
+// - headline 优先取 metadata goal，其次首条变更项，最后首句
+// - source ∈ 'proposal' | 'metadata' | 'none'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { proposalSummaryDigest } from '../src/native/summary.js'
+import { summarizeProposal } from '../src/native/summary.js'
 
-test('proposalSummaryDigest: null/non-string 输入返回 null', () => {
-  assert.equal(proposalSummaryDigest(null), null)
-  assert.equal(proposalSummaryDigest(42), null)
-  assert.equal(proposalSummaryDigest(undefined), null)
+test('summarizeProposal: null/non-string 输入降级为空摘要', () => {
+  const empty = { headline: '', description: '', highlights: [], source: 'none' }
+  assert.deepEqual(summarizeProposal(null), empty)
+  assert.deepEqual(summarizeProposal(undefined), empty)
+  assert.deepEqual(summarizeProposal(42), empty)
 })
 
-test('proposalSummaryDigest: 有 ## Why 和 ## What Changes 的正常提取', () => {
+test('summarizeProposal: 有 ## Why 和 ## What Changes 的正常提取', () => {
   const md = [
     '# Title',
     '',
@@ -23,16 +27,15 @@ test('proposalSummaryDigest: 有 ## Why 和 ## What Changes 的正常提取', ()
     '- Change B',
   ].join('\n')
 
-  const result = proposalSummaryDigest(md)
-  assert.ok(result !== null)
-  assert.equal(result.why, 'This is the why paragraph.')
-  assert.equal(result.whyTruncated, false)
-  assert.deepEqual(result.changes, ['Change A', 'Change B'])
-  assert.equal(result.changesHidden, 0)
-  assert.equal(result.changesTruncated, false)
+  const result = summarizeProposal(md)
+  assert.equal(result.description, 'This is the why paragraph.')
+  assert.deepEqual(result.highlights, ['Change A', 'Change B'])
+  assert.equal(result.source, 'proposal')
+  // headline 取首条变更项，而不是 Why 段落
+  assert.equal(result.headline, 'Change A')
 })
 
-test('proposalSummaryDigest: why 超过 280 字符时截断', () => {
+test('summarizeProposal: description 超过 280 字符时截断', () => {
   const longText = 'x'.repeat(300)
   const md = [
     '## Why',
@@ -42,13 +45,13 @@ test('proposalSummaryDigest: why 超过 280 字符时截断', () => {
     '- Item',
   ].join('\n')
 
-  const result = proposalSummaryDigest(md)
-  assert.ok(result !== null)
-  assert.equal(result.whyTruncated, true)
-  assert.equal(result.why.length, 280)
+  const result = summarizeProposal(md)
+  assert.equal(result.description.length, 280)
+  // 截断后以省略号结尾（保留 279 个字符 + '…'）
+  assert.ok(result.description.endsWith('…'))
 })
 
-test('proposalSummaryDigest: changes 超过 4 条时 changesHidden 计数', () => {
+test('summarizeProposal: highlights 超过 4 条时只保留前 4 条', () => {
   const md = [
     '## Why',
     'Some reason.',
@@ -62,14 +65,12 @@ test('proposalSummaryDigest: changes 超过 4 条时 changesHidden 计数', () =
     '- F',
   ].join('\n')
 
-  const result = proposalSummaryDigest(md)
-  assert.ok(result !== null)
-  assert.equal(result.changes.length, 4)
-  assert.equal(result.changesHidden, 2)
+  const result = summarizeProposal(md)
+  assert.deepEqual(result.highlights, ['A', 'B', 'C', 'D'])
 })
 
-test('proposalSummaryDigest: change 条目超过 140 字符时截断', () => {
-  const longItem = 'z'.repeat(150)
+test('summarizeProposal: highlight 条目超过 180 字符时截断', () => {
+  const longItem = 'z'.repeat(200)
   const md = [
     '## Why',
     'reason',
@@ -78,48 +79,51 @@ test('proposalSummaryDigest: change 条目超过 140 字符时截断', () => {
     `- ${longItem}`,
   ].join('\n')
 
-  const result = proposalSummaryDigest(md)
-  assert.ok(result !== null)
-  assert.equal(result.changesTruncated, true)
-  assert.equal(result.changes[0].length, 140)
+  const result = summarizeProposal(md)
+  assert.equal(result.highlights[0].length, 180)
+  assert.ok(result.highlights[0].endsWith('…'))
 })
 
-test('proposalSummaryDigest: 缺少两个章节时返回 null', () => {
+test('summarizeProposal: 缺少两个章节时降级为 none 并回落到首个正文段落', () => {
   const md = '# Just a title\nSome content without headings.'
-  const result = proposalSummaryDigest(md)
-  assert.equal(result, null)
+  const result = summarizeProposal(md)
+  // 没有 ## Why 时用标题之后的首个正文段落
+  assert.equal(result.description, 'Some content without headings.')
+  assert.deepEqual(result.highlights, [])
+  assert.equal(result.source, 'proposal')
 })
 
-test('proposalSummaryDigest: 只有 ## Why 时 changes 为空数组', () => {
+test('summarizeProposal: 空文档返回 source none', () => {
+  const result = summarizeProposal('')
+  assert.deepEqual(result, { headline: '', description: '', highlights: [], source: 'none' })
+})
+
+test('summarizeProposal: 只有 ## Why 时 highlights 为空数组', () => {
   const md = [
     '## Why',
     'The reason.',
   ].join('\n')
 
-  const result = proposalSummaryDigest(md)
-  // whyLines 有内容，whatLines 为 null，仍返回结果
-  assert.ok(result !== null)
-  assert.equal(result.why, 'The reason.')
-  assert.deepEqual(result.changes, [])
-  assert.equal(result.changesHidden, 0)
+  const result = summarizeProposal(md)
+  assert.equal(result.description, 'The reason.')
+  assert.deepEqual(result.highlights, [])
+  assert.equal(result.source, 'proposal')
 })
 
-test('proposalSummaryDigest: 只有 ## What Changes 时 why 为 null', () => {
+test('summarizeProposal: 只有 ## What Changes 时 description 为空且 source 为 none', () => {
   const md = [
     '## What Changes',
     '- Item 1',
   ].join('\n')
 
-  const result = proposalSummaryDigest(md)
-  assert.ok(result !== null)
-  assert.equal(result.why, null)
-  assert.deepEqual(result.changes, ['Item 1'])
+  const result = summarizeProposal(md)
+  assert.equal(result.description, '')
+  assert.deepEqual(result.highlights, ['Item 1'])
+  // 该段落本身是列表项，不会成为 description，因此落到 none
+  assert.equal(result.source, 'none')
 })
 
-test('proposalSummaryDigest: 中文标题 ## 背景 / ## 变更内容 实际行为', () => {
-  // KNOWN: summary.proposalSummaryDigest WHY_HEADINGS/WHAT_HEADINGS 使用 \b 单词边界，
-  //        JS 的 \b 不识别 CJK 字符之后的边界，导致 ## 背景 和 ## 变更内容 均无法匹配，
-  //        两节均为 null → 返回 null。断言按实际行为。
+test('summarizeProposal: 中文标题 ## 背景 / ## 变更内容 可以匹配', () => {
   const md = [
     '## 背景',
     '背景原因描述。',
@@ -129,12 +133,13 @@ test('proposalSummaryDigest: 中文标题 ## 背景 / ## 变更内容 实际行�
     '- 变更二',
   ].join('\n')
 
-  const result = proposalSummaryDigest(md)
-  // 实际：中文标题无法被正则匹配，两节均为 null，函数返回 null
-  assert.equal(result, null, '中文标题因 \\b 边界不识别 CJK 而无法匹配，返回 null')
+  const result = summarizeProposal(md)
+  assert.equal(result.description, '背景原因描述。')
+  assert.deepEqual(result.highlights, ['变更一', '变更二'])
+  assert.equal(result.source, 'proposal')
 })
 
-test('proposalSummaryDigest: Motivation / Background 也能匹配', () => {
+test('summarizeProposal: Motivation / Changes 也能匹配', () => {
   const md = [
     '## Motivation',
     'The motivation text.',
@@ -143,8 +148,42 @@ test('proposalSummaryDigest: Motivation / Background 也能匹配', () => {
     '- One change',
   ].join('\n')
 
-  const result = proposalSummaryDigest(md)
-  assert.ok(result !== null)
-  assert.equal(result.why, 'The motivation text.')
-  assert.deepEqual(result.changes, ['One change'])
+  const result = summarizeProposal(md)
+  assert.equal(result.description, 'The motivation text.')
+  assert.deepEqual(result.highlights, ['One change'])
+})
+
+test('summarizeProposal: goal 选项优先作为 headline', () => {
+  const md = [
+    '## Why',
+    'Some reason.',
+    '',
+    '## What Changes',
+    '- Change A',
+  ].join('\n')
+
+  const result = summarizeProposal(md, { goal: '新增幼狮卡牌' })
+  assert.equal(result.headline, '新增幼狮卡牌')
+})
+
+test('summarizeProposal: 无 proposal 但有 goal 时 source 为 metadata', () => {
+  const result = summarizeProposal('', { goal: '新增幼狮卡牌' })
+  assert.equal(result.source, 'metadata')
+  assert.equal(result.description, '新增幼狮卡牌')
+  assert.equal(result.headline, '新增幼狮卡牌')
+  assert.deepEqual(result.highlights, [])
+})
+
+test('summarizeProposal: 去除行内 markdown 语法', () => {
+  const md = [
+    '## Why',
+    'The **reason** is `code`.',
+    '',
+    '## What Changes',
+    '- Change [link](https://example.com)',
+  ].join('\n')
+
+  const result = summarizeProposal(md)
+  assert.equal(result.description, 'The reason is code.')
+  assert.deepEqual(result.highlights, ['Change link'])
 })

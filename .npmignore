@@ -1,0 +1,15 @@
+# Reference material pulled by `node tools/sync-ref.mjs`: upstream sources used
+# for syncing, never part of the published plugin.
+**/*.ref
+
+# Local OpenSpec working state and build leftovers.
+openspec/
+tests/
+tools/
+
+# Local editor and OS noise.
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+*.log

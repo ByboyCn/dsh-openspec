@@ -1,6 +1,6 @@
 - insert:
     - id: dsh-openspec
-      name: '@local/dsh-openspec'
+      name: '@byboycn/dsh-openspec'
       config:
         tasksLoadLimit: 200
         summaryWhyChars: 280

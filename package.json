@@ -1,9 +1,26 @@
 {
-  "name": "@local/dsh-openspec",
+  "name": "@byboycn/dsh-openspec",
   "version": "0.1.0",
-  "description": "OpenSpec workbench for DeepSeek Harness: spec-driven development panel, /opsx-* command family, session binding, and conversation status strip.",
-  "private": true,
+  "description": "OpenSpec workbench for DeepSeek Harness: conversation tab with a stage pipeline, human gates, in-place planning-document review, and the /opsx-* command family.",
   "type": "module",
+  "license": "MIT",
+  "author": "ByboyCn",
+  "homepage": "https://github.com/ByboyCn/dsh-openspec#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ByboyCn/dsh-openspec.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ByboyCn/dsh-openspec/issues"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "openspec",
+    "spec-driven-development",
+    "sdd"
+  ],
   "exports": {
     ".": "./src/host.js",
     "./client": "./dist/src/client.js",
@@ -11,14 +28,30 @@
     "./icon": "./icon.svg"
   },
   "files": [
-    "src",
-    "dist/src/client.js",
+    "dist/",
+    "src/**/*.js",
+    "src/**/*.mjs",
+    "src/**/*.md",
+    "src/**/*.html",
+    "src/**/*.yaml",
+    "src/**/*.json",
+    "src/**/*.tmpl",
+    "!src/**/*.ref",
+    "!dist/**/*.ref",
     "locale",
     "docs",
     "icon.svg",
     "cordis.patch.yml",
     "README.md"
   ],
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node --test tests/",
+    "prepublishOnly": "node tools/build.mjs && node --test tests/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {
