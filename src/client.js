@@ -7039,8 +7039,10 @@ function createOpenSpecPlugin(require) {
         console.warn('[dsh-openspec] cannot open panel:', error)
       }
     }
-    const uiSession = typeof ctx.get === 'function' ? ctx.get('uiSession') : ctx.uiSession
-    const statusSource = uiSession?.sessionStatus
+    // `uiSession.sessionStatus` is its own injected service since DSH 0.2.2-rc.2;
+    // reading it through the parent service without declaring that injection
+    // aborts apply before any slot is registered.
+    const statusSource = ctx.uiSession?.sessionStatus
 
     /** One workspace source per (cwd, session) pair, shared by the dock and the panel. */
     const sources = new Map()
@@ -7804,7 +7806,7 @@ function createOpenSpecPlugin(require) {
     }, QuickBar))
   }
 
-  return { inject: ['slots', 'locale', 'remote', 'remote.workspaceFiles', 'remote.commands', 'sessions', 'workspaces', 'uiSession', 'uiWorkspace', 'uiConversation', 'connection', 'layout'], apply }
+  return { inject: ['slots', 'locale', 'remote', 'remote.workspaceFiles', 'remote.commands', 'sessions', 'workspaces', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'uiConversation', 'connection', 'layout'], apply }
 }
 
 window.__ModuleLoader__.load({
