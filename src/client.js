@@ -2560,6 +2560,12 @@ function createOpenSpecPlugin(require) {
 
   /** Stable empty snapshot for compositions without `uiSession.sessionStatus`. */
   const EMPTY_SESSION_STATUSES = new Map()
+  /** Stable loading snapshot for a QuickBar without a workspace state source. */
+  const EMPTY_DOCK_STATE = Object.freeze({ status: 'loading', cwd: '' })
+  function emptyDockState() {
+    return EMPTY_DOCK_STATE
+  }
+  const NOOP_SUBSCRIBE = () => () => {}
 
   /** Read the published `uiSession.sessionStatus` source, when this composition has it. */
   function emptySessionStatuses() {
@@ -2645,6 +2651,15 @@ function createOpenSpecPlugin(require) {
     try {
       const snap = ctx.sessions.list.getSnapshot()
       if (!snap) return undefined
+      // DSH 0.3 keeps the working directory on the session projection;
+      // older snapshots carried it directly on the row.
+      const projected = snap.projectionsBySession?.[sessionId]?.values?.workingDirectory
+      const directRow =
+        snap.byId !== undefined && snap.byId !== null && typeof snap.byId === 'object'
+          ? snap.byId[sessionId]
+          : undefined
+      const direct = projected ?? directRow?.projectionValues?.workingDirectory ?? directRow?.cwd
+      if (typeof direct === 'string' && direct !== '') return direct
       const rows = Array.isArray(snap)
         ? snap
         : snap.byId !== undefined && snap.byId !== null
@@ -2654,7 +2669,8 @@ function createOpenSpecPlugin(require) {
             : []
       for (const row of rows) {
         if (row !== null && typeof row === 'object' && (row.id === sessionId || row.sessionId === sessionId)) {
-          return row.cwd
+          const candidate = row.projectionValues?.workingDirectory ?? row.cwd
+          if (typeof candidate === 'string' && candidate !== '') return candidate
         }
       }
     } catch {
@@ -2957,6 +2973,7 @@ function createOpenSpecPlugin(require) {
 
   /** One-click init control: posts the workspace to the Host route, then refreshes. */
   function InitControl({ t, cwd, init, refresh }) {
+    const [busy, setBusy] = useState(false)
     const [result, setResult] = useState(null)
     const initialize = async () => {
       setBusy(true)
@@ -4079,12 +4096,39 @@ function createOpenSpecPlugin(require) {
     static getDerivedStateFromError(error) {
       return { error }
     }
+    componentDidCatch(error) {
+      console.error('[dsh-openspec] view render failed:', error)
+    }
     render() {
       if (this.state.error !== null) {
         return h(
           'div',
           { className: 'dshspec-viewState dshspec-viewState--error' },
           String(this.state.error?.message ?? this.state.error),
+        )
+      }
+      return this.props.children
+    }
+  }
+
+  /** Keeps one crashing quick bar from abdicating its whole slot entry. */
+  class QuickBarBoundary extends React.Component {
+    constructor(props) {
+      super(props)
+      this.state = { error: null }
+    }
+    static getDerivedStateFromError(error) {
+      return { error }
+    }
+    componentDidCatch(error) {
+      console.error('[dsh-openspec] quickbar render failed:', error)
+    }
+    render() {
+      if (this.state.error !== null) {
+        return h(
+          'div',
+          { className: 'dshspec-dock', 'data-dshspec-quickbar': 'error' },
+          h('span', { className: 'dshspec-dockName' }, `OpenSpec · ${String(this.state.error?.message ?? this.state.error)}`),
         )
       }
       return this.props.children
@@ -6948,9 +6992,14 @@ function createOpenSpecPlugin(require) {
 
   /** The quick bar: under the composer, or at the right end of the hero workspace row. */
   function QuickBar({ state: stateSource, source, openPanel, t, init, sessionId, heroOnly, bindings, statusSource, run, sessionExists }) {
+    // Keep the hook count stable while session/workspace data is still loading;
+    // an early return before this hook makes the next render throw.
+    const state = useSyncExternalStore(
+      stateSource !== undefined && typeof stateSource.subscribe === 'function' ? stateSource.subscribe : NOOP_SUBSCRIBE,
+      stateSource !== undefined && typeof stateSource.getSnapshot === 'function' ? stateSource.getSnapshot : emptyDockState,
+    )
     if (stateSource === undefined || source === undefined) return null
-    const state = useSyncExternalStore(stateSource.subscribe, stateSource.getSnapshot)
-    if (state.status === 'loading') return null
+    if (state === undefined || state === null || state.status === 'loading') return null
     // The hero seat renders a compact inline variant (see the
     // `data-dshspec-variant=hero` CSS rules) instead of a full-width stripe.
     const heroAttr = heroOnly === true ? { 'data-dshspec-variant': 'hero' } : {}
@@ -6992,6 +7041,11 @@ function createOpenSpecPlugin(require) {
       run,
       sessionExists,
     })
+  }
+
+  /** Slot entry wrapper: report a render failure instead of abdicating the dock. */
+  function QuickBarEntry(props) {
+    return h(QuickBarBoundary, null, h(QuickBar, props))
   }
 
   /* ------------------------------------------------------------------ *
@@ -7735,7 +7789,7 @@ function createOpenSpecPlugin(require) {
           openPanel: () => ctx.layout.selectPanel(PANEL_ID),
         }
       },
-    }, QuickBar))
+    }, QuickBarEntry))
 
     /**
      * The "OpenSpec" tab beside chat / trajectory.
@@ -7803,7 +7857,7 @@ function createOpenSpecPlugin(require) {
           openPanel: () => ctx.layout.selectPanel(PANEL_ID),
         }
       },
-    }, QuickBar))
+    }, QuickBarEntry))
   }
 
   return { inject: ['slots', 'locale', 'remote', 'remote.workspaceFiles', 'remote.commands', 'sessions', 'workspaces', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'uiConversation', 'connection', 'layout'], apply }

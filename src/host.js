@@ -47,8 +47,8 @@ import {
 /** Cordis plugin name; also the service key provided to other plugins. */
 export const name = 'dsh-openspec'
 
-/** Commands register the slash family, workingDirectory resolves the session root, webServer + connection + workspaceRegistry serve the panel's read-only route. `skills` is optional and discovered through `ctx.get`. */
-export const inject = ['commands', 'workingDirectory', 'webServer', 'connection', 'workspaceRegistry']
+/** Commands register the slash family, workingDirectory resolves the session root, webServer + workspaceRegistry serve the panel's read-only route. `skills` is optional and discovered through `ctx.get`. */
+export const inject = ['commands', 'workingDirectory', 'webServer', 'workspaceRegistry']
 
 /** Absolute route the browser half calls for panel state, docs and direct actions. */
 export const ROUTE = '/dsh-openspec'
@@ -952,11 +952,15 @@ function registerRoute(ctx) {
       ctx.webServer.register({
         kind: 'prefix',
         path: ROUTE,
+        auth: 'required',
+        // WebServer already admits every request (the default auth is
+        // 'required') and hands the handler the admitted Peer; the old repeated
+        // ctx.connection.admit(req) check is gone, as the 0.2.2-rc.2 migration
+        // guide asks.
         handler: async (req, res) => {
-          // Local diagnostics: a bounded in-memory log the browser half posts to
-          // GET/POST /dsh-openspec/log — a bounded in-memory diagnostics channel.
-          // Readable without a conversation cookie so a blank panel can be
-          // diagnosed from a plain browser; it never touches the workspace.
+          // Local diagnostics: a bounded in-memory diagnostics channel at
+          // GET/POST /dsh-openspec/log. The route is authenticated like every
+          // other request; it never touches the workspace.
           const pathname = (() => {
             try { return new URL(req.url ?? '/', 'http://dsh-openspec.invalid').pathname } catch { return '' }
           })()
@@ -988,12 +992,6 @@ function registerRoute(ctx) {
             res.end()
             return
           }
-          const admission = ctx.connection.admit(req)
-          if ('rejection' in admission) {
-            res.writeHead(admission.rejection, { 'content-type': 'text/plain; charset=utf-8' })
-            res.end(admission.rejection === 401 ? 'unauthorized' : 'forbidden')
-            return
-          }
           if (req.method !== 'POST') {
             res.writeHead(405, { allow: 'POST', 'content-type': 'text/plain; charset=utf-8' })
             res.end('method not allowed')
@@ -1012,7 +1010,7 @@ function registerRoute(ctx) {
             rpcId = typeof envelope.rpcId === 'string' ? envelope.rpcId.slice(0, 200) : ''
             if (envelope.type !== 'client-request' || rpcId.length === 0 || envelope.method !== endpoint) {
               res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
-              res.end('bad request envelope')
+              res.end(`bad request envelope: endpoint=${endpoint} type=${String(envelope.type)} method=${String(envelope.method)} rpcId=${rpcId.length > 0 ? 'yes' : 'no'}`)
               return
             }
             const handler = handlers[endpoint]
@@ -1024,7 +1022,7 @@ function registerRoute(ctx) {
             const detail = error instanceof Error ? error.message : String(error)
             if (rpcId.length === 0) {
               res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
-              res.end('bad request')
+              res.end('bad request: ' + detail)
               return
             }
             respond(rpcId, { ok: false, error: { code: 'dsh-spec/failed', message: detail, details: {} } })
