@@ -1946,7 +1946,7 @@ function createOpenSpecPlugin(require) {
       try {
         stream = ctx.remote.$stream({
           name: `openspec ${root}`,
-          open: (lifetime) => ctx.remote.workspaceFiles.changes(sessionId, root, lifetime),
+          open: (lifetime) => ctx.remote.workspaceFiles.changes(sessionId, { path: root }, lifetime),
           ended: () => new Error(`openspec watch ended: ${root}`),
         })
       } catch {
@@ -2658,7 +2658,7 @@ function createOpenSpecPlugin(require) {
         snap.byId !== undefined && snap.byId !== null && typeof snap.byId === 'object'
           ? snap.byId[sessionId]
           : undefined
-      const direct = projected ?? directRow?.projectionValues?.workingDirectory ?? directRow?.cwd
+      const direct = directRow?.projectionValues?.workingDirectory ?? projected ?? directRow?.cwd
       if (typeof direct === 'string' && direct !== '') return direct
       const rows = Array.isArray(snap)
         ? snap
@@ -2790,8 +2790,13 @@ function createOpenSpecPlugin(require) {
     const match = rows.find(
       (row) => row.sessionId === sessionId || (Array.isArray(row.sessionIds) && row.sessionIds.includes(sessionId)),
     )
-    if (match !== undefined) return match
     const cwd = cwdOf(ctx, sessionId)
+    // Since DSH 0.4 a Session's working directory can differ from the
+    // workspace's main directory, and workspace membership no longer depends
+    // on that directory. The Session is the authority when it is mounted.
+    if (match !== undefined) {
+      return typeof cwd === 'string' && cwd !== '' ? { ...match, cwd } : match
+    }
     if (typeof cwd !== 'string' || cwd === '') return undefined
     return { workspaceId: undefined, cwd, sessionId, sessionIds: [sessionId] }
   }
@@ -7860,7 +7865,7 @@ function createOpenSpecPlugin(require) {
     }, QuickBarEntry))
   }
 
-  return { inject: ['slots', 'locale', 'remote', 'remote.workspaceFiles', 'remote.commands', 'sessions', 'workspaces', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'uiConversation', 'connection', 'layout'], apply }
+  return { inject: ['slots', 'locale', 'remote', 'remote:workspaceFiles', 'remote:commands', 'sessions', 'workspaces', 'uiSession', 'uiSession:sessionStatus', 'uiWorkspace', 'uiConversation', 'connection', 'layout'], apply }
 }
 
 window.__ModuleLoader__.load({

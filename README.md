@@ -22,7 +22,7 @@ OpenSpec workbench plugin for DeepSeek Harness (DSH) — a spec-driven developme
 
 ## Requirements
 
-- DeepSeek Harness (DSH) 0.2.x or newer (verified on 0.3.0-rc.2).
+- DeepSeek Harness (DSH) 0.4.x (verified on 0.4.0-rc.1).
 
 ## Installation
 

@@ -20,6 +20,7 @@
  * @module dsh-spec
  */
 
+import { realpath } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -112,15 +113,61 @@ function summarizeIssues(issues) {
   return { errors, warnings, infos, issues: sorted }
 }
 
-/** Accept only an absolute registry workspace path; reject everything else. */
-async function resolveWorkspacePath(ctx, requested) {
+/** Read the main directory of a workspace across the 0.3 and 0.4 registry shapes. */
+function mainDirectoryOf(registry, workspace) {
+  const environments = registry.environments
+  if (
+    typeof workspace.defaultEnvironmentId === 'string' &&
+    environments !== undefined &&
+    typeof environments.mainDirectory === 'function'
+  ) {
+    return environments.mainDirectory(workspace.defaultEnvironmentId)
+  }
+  return workspace.path
+}
+
+/** Accept only an absolute directory owned by a registered workspace environment. */
+export async function resolveWorkspacePath(ctx, requested) {
   const raw = typeof requested === 'string' ? requested.trim() : ''
   if (raw.length === 0 || raw.length > 1000 || !isAbsolute(raw)) {
     throw new Error('cwd 必须是工作区的绝对路径')
   }
-  const workspace = await ctx.workspaceRegistry.resolveByPath(raw)
-  if (workspace === undefined) throw new Error('该路径不是已注册的工作区：拒绝在工作区之外读写')
-  return workspace.path
+  const registry = ctx.workspaceRegistry
+  const workspace = await registry.resolveByPath(raw)
+  if (workspace !== undefined) {
+    // DSH 0.4 moved a Workspace's directory set into its default environment
+    // and removed Workspace.path; DSH 0.3 still exposes the latter.
+    const directory = mainDirectoryOf(registry, workspace)
+    if (typeof directory === 'string' && directory.length > 0) return directory
+    throw new Error('该工作区没有可用目录')
+  }
+  // resolveByPath only matches main directories. Since 0.4 an environment can
+  // list additional folders, so accept those resources too.
+  let canonical
+  try {
+    canonical = await realpath(raw)
+  } catch {
+    canonical = raw
+  }
+  const wanted = resolve(canonical)
+  const comparable = (path) => {
+    const value = resolve(path)
+    return process.platform === 'win32' ? value.toLowerCase() : value
+  }
+  for (const candidate of registry.list()) {
+    const environment = registry.environments?.get?.(candidate.defaultEnvironmentId)
+    for (const resource of environment?.resources ?? []) {
+      if (resource?.kind !== 'dir' || typeof resource.path !== 'string') continue
+      let resourcePath = resource.path
+      try {
+        resourcePath = await realpath(resourcePath)
+      } catch {
+        /* keep the recorded path and compare it as-is */
+      }
+      if (comparable(resourcePath) === comparable(wanted)) return resourcePath
+    }
+  }
+  throw new Error('该路径不是已注册的工作区：拒绝在工作区之外读写')
 }
 
 /** Read a change-side delta spec file list and parsed operations. */
